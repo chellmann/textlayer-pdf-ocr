@@ -1,0 +1,6 @@
+fastapi==0.165.0
+uvicorn==0.55.0
+httpx==0.29.0
+numpy==2.5.5
+pymupdf==2.2
+pymupdf-fonts==1.0.5
