@@ -45,6 +45,8 @@ class Settings:
     work_dir: str = field(default_factory=lambda: os.getenv("WORK_DIR", "/tmp/mistral-ocr-azure"))
     result_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("RESULT_TTL_SECONDS", "86400")))
     max_concurrent_jobs: int = field(default_factory=lambda: int(os.getenv("MAX_CONCURRENT_JOBS", "2")))
+    # Serve the debug web UI at /debug.
+    debug_ui: bool = field(default_factory=lambda: _bool("DEBUG_UI", True))
 
 
 settings = Settings()

@@ -57,6 +57,7 @@ Hinweise zu Paperless:
 | `MAX_CONCURRENT_JOBS` | `2` | Parallel verarbeitete Dokumente. |
 | `RESULT_TTL_SECONDS` | `86400` | So lange bleiben Ergebnisse abrufbar. |
 | `LOG_LEVEL` | `INFO` | Log-Level. |
+| `DEBUG_UI` | `true` | Debug-Weboberfläche unter `/debug` anbieten. |
 
 ## So funktioniert es
 
@@ -79,6 +80,20 @@ Hinweise zu Paperless:
 genau, innerhalb der Zeile werden die Wörter gleichmäßig auf die Zeilenbreite verteilt. Bei Tabellen mit
 vielen Spalten oder sehr eng stehenden Zeilen ist die Zuordnung gröber. Für Suche, Markieren und
 Kopieren reicht das in der Praxis.
+
+## Debug-Weboberfläche
+
+Unter `http://<host>:8000/debug` gibt es eine einfache Seite zum Testen ohne Paperless:
+PDF oder Bild hochladen, durchsuchbares PDF herunterladen oder öffnen. Dazu zeigt sie
+
+- pro Seite, ob sie per OCR verarbeitet wurde oder ihren vorhandenen Text behalten hat, und warum,
+- jede Seite als Bild mit den Textzeilen als Boxen darüber (orange: per OCR ergänzt, grün: vorhandener Text;
+  Maus über eine Box zeigt den Text),
+- den erkannten Text pro Seite und den Gesamttext, wie ihn Paperless bekommt.
+
+Mit dem Häkchen **FORCE_OCR** wird für diesen einen Durchlauf jede Seite per OCR verarbeitet. Ist `API_KEY`
+gesetzt, muss der Schlüssel auf der Seite eingetragen werden. Die Azure-kompatible API bleibt davon unberührt.
+Mit `DEBUG_UI=false` ist die Seite abgeschaltet.
 
 ## Entwicklung
 
