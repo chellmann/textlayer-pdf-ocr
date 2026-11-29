@@ -56,9 +56,11 @@ Hinweise zu Paperless:
 | `FORCE_OCR` | `false` | Vorhandenen Text ignorieren und jede Seite per OCR verarbeiten. |
 | `FONT_PATH` | leer | Eigene TTF/OTF-Schrift für den Textlayer. Standard ist Noto Sans (Latein, Griechisch, Kyrillisch). |
 | `MAX_CONCURRENT_JOBS` | `2` | Parallel verarbeitete Dokumente. |
-| `RESULT_TTL_SECONDS` | `86400` | So lange bleiben Ergebnisse abrufbar. |
+| `RESULT_TTL_SECONDS` | `3600` | Ergebnisse, die niemand abholt, werden nach dieser Zeit gelöscht. |
 | `LOG_LEVEL` | `INFO` | Log-Level. |
-| `DEBUG_UI` | `true` | Debug-Weboberfläche unter `/debug` anbieten. |
+| `DEBUG` | `false` | Debug-Modus, siehe unten. |
+| `DEBUG_KEEP` | `20` | Im Debug-Modus: so viele Dokumente bleiben gespeichert. |
+| `WORK_DIR` | `/tmp/mistral-ocr-azure` | Ablage der Debug-Dokumente (nur im Debug-Modus genutzt). |
 
 ## So funktioniert es
 
@@ -86,19 +88,32 @@ genau, innerhalb der Zeile werden die Wörter gleichmäßig auf die Zeilenbreite
 vielen Spalten oder sehr eng stehenden Zeilen ist die Zuordnung gröber. Für Suche, Markieren und
 Kopieren reicht das in der Praxis.
 
-## Debug-Weboberfläche
+## Datenhaltung und Debug-Modus
 
-Unter `http://<host>:8000/debug` gibt es eine einfache Seite zum Testen ohne Paperless:
-PDF oder Bild hochladen, durchsuchbares PDF herunterladen oder öffnen. Dazu zeigt sie
+**Normalbetrieb (`DEBUG=false`, Standard):** Dokumente und Ergebnisse liegen nur im Arbeitsspeicher und
+werden gelöscht, sobald Paperless das fertige PDF abgeholt hat (bei einem Fehler, sobald Paperless den
+Fehlerstatus gelesen hat). Ergebnisse, die nie abgeholt werden, verschwinden nach `RESULT_TTL_SECONDS`.
+Es wird nichts auf die Platte geschrieben; beim Start werden Reste älterer Versionen und Debug-Daten in
+`WORK_DIR` entfernt. Die Debug-Seiten antworten mit 404.
 
-- pro Seite, ob sie per OCR verarbeitet wurde oder ihren vorhandenen Text behalten hat, und warum,
-- jede Seite als Bild mit den Textzeilen als Boxen darüber (orange: per OCR ergänzt, grün: vorhandener Text;
-  Maus über eine Box zeigt den Text),
-- den erkannten Text pro Seite und den Gesamttext, wie ihn Paperless bekommt.
+An Mistral gehen Dokumente bis 20 MB direkt im Request (Base64). Größere werden über die Files-API
+hochgeladen und direkt nach der OCR dort wieder gelöscht.
 
-Mit dem Häkchen **FORCE_OCR** wird für diesen einen Durchlauf jede Seite per OCR verarbeitet. Ist `API_KEY`
-gesetzt, muss der Schlüssel auf der Seite eingetragen werden. Die Azure-kompatible API bleibt davon unberührt.
-Mit `DEBUG_UI=false` ist die Seite abgeschaltet.
+**Debug-Modus (`DEBUG=true`):** Zusätzlich bleiben die letzten `DEBUG_KEEP` Dokumente, aus Paperless und
+aus Uploads, in `WORK_DIR/debug` liegen: Original, Ergebnis-PDF, Seitenanalyse, Text und Log. Wer sie über
+einen Neustart hinweg behalten will, hängt `WORK_DIR` als Volume ein.
+
+Unter `http://<host>:8000/debug` gibt es dann eine Oberfläche, **ohne API-Key**:
+
+- **Dokumente:** PDF oder Bild hochladen (optional mit FORCE_OCR für diesen Durchlauf) oder ein
+  gespeichertes Dokument aus der Liste öffnen. Gezeigt werden Ergebnis-PDF und Original zum Öffnen und
+  Herunterladen, pro Seite OCR oder vorhandener Text samt Grund, jede Seite als Bild mit den Textzeilen als
+  Boxen (orange: per OCR ergänzt, grün: vorhandener Text; Maus darüber zeigt den Text), der Text pro Seite,
+  der Gesamttext, wie ihn Paperless bekommt, und das Log dieses Dokuments.
+- **Logs:** die letzten 2000 Log-Zeilen des Dienstes, laufend aktualisiert.
+
+Der Debug-Modus ist zum Einrichten und Prüfen gedacht. Da die Seiten keinen Schlüssel verlangen, sollte der
+Port dann nur im eigenen Netz erreichbar sein.
 
 ## Entwicklung
 

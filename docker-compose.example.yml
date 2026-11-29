@@ -9,6 +9,8 @@ services:
       # MISTRAL_MODEL: mistral-ocr-latest
       # MAX_CONCURRENT_JOBS: 2
       # FORCE_OCR: "false"
+      # DEBUG: "true"       # Debug-Oberfläche unter :8000/debug, behält die letzten DEBUG_KEEP Dokumente
+      # DEBUG_KEEP: "20"
     # Kein Port nach außen nötig, Paperless erreicht den Dienst im Docker-Netz.
 
   webserver:

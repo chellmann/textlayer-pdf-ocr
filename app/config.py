@@ -48,10 +48,14 @@ class Settings:
     # Optional TTF/OTF for the invisible text layer; default: Noto Sans.
     font_path: str | None = field(default_factory=lambda: os.getenv("FONT_PATH") or None)
     work_dir: str = field(default_factory=lambda: os.getenv("WORK_DIR", "/tmp/mistral-ocr-azure"))
-    result_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("RESULT_TTL_SECONDS", "86400")))
+    # Results nobody fetches are dropped after this many seconds.
+    result_ttl_seconds: int = field(default_factory=lambda: int(os.getenv("RESULT_TTL_SECONDS", "3600")))
     max_concurrent_jobs: int = field(default_factory=lambda: int(os.getenv("MAX_CONCURRENT_JOBS", "2")))
-    # Serve the debug web UI at /debug.
-    debug_ui: bool = field(default_factory=lambda: _bool("DEBUG_UI", True))
+    # Debug mode: keep the last DEBUG_KEEP documents (input, output, report,
+    # logs) under WORK_DIR/debug and serve the web UI at /debug without API
+    # key. Off: nothing is written to disk, results are dropped once fetched.
+    debug: bool = field(default_factory=lambda: _bool("DEBUG", False))
+    debug_keep: int = field(default_factory=lambda: int(os.getenv("DEBUG_KEEP", "20")))
 
 
 settings = Settings()
