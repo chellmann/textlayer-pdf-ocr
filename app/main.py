@@ -281,6 +281,10 @@ def _debug_job(result_id: str) -> Job | JSONResponse:
     return job
 
 
+def _debug_lines(lines: list) -> list[dict[str, Any]]:
+    return [{"bbox": [round(v, 2) for v in (r.x0, r.y0, r.x1, r.y1)], "text": t} for r, t in lines]
+
+
 def _debug_report(res: ProcessResult, s: Any, seconds: float) -> dict[str, Any]:
     return {
         "seconds": round(seconds, 2),
@@ -296,10 +300,8 @@ def _debug_report(res: ProcessResult, s: Any, seconds: float) -> dict[str, Any]:
                 "width": round(w, 2),
                 "height": round(h, 2),
                 "text": p.text.strip(),
-                "lines": [
-                    {"bbox": [round(v, 2) for v in (r.x0, r.y0, r.x1, r.y1)], "text": t}
-                    for r, t in p.lines
-                ],
+                "lines": _debug_lines(p.lines),
+                "existing": _debug_lines(p.existing),
             }
             for p, (w, h) in zip(res.pages, res.page_sizes)
         ],

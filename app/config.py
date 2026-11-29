@@ -37,6 +37,11 @@ class Settings:
     image_area_threshold: float = field(
         default_factory=lambda: float(os.getenv("IMAGE_AREA_THRESHOLD", "0.10"))
     )
+    # A page with a text layer still goes to OCR if, after removing all real
+    # text, at least this much ink (pt^2, outside existing words and long
+    # lines) is left: letterheads as vector paths, logos, stamps, small scans.
+    # 0 disables the check.
+    graphics_ink_min: float = field(default_factory=lambda: float(os.getenv("GRAPHICS_INK_MIN", "150")))
     # Ignore existing text and OCR everything.
     force_ocr: bool = field(default_factory=lambda: _bool("FORCE_OCR", False))
 

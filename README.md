@@ -52,6 +52,7 @@ Hinweise zu Paperless:
 | `MISTRAL_INLINE_MAX_BYTES` | `20971520` | Größere Dokumente werden über die Files-API hochgeladen statt als Base64 gesendet. |
 | `MIN_PAGE_CHARS` | `20` | Ab so vielen Zeichen gilt eine Seite als „hat Text“. |
 | `IMAGE_AREA_THRESHOLD` | `0.10` | Bilder ab diesem Flächenanteil der Seite werden auf fehlenden Text geprüft. |
+| `GRAPHICS_INK_MIN` | `150` | Seiten mit Textlayer gehen trotzdem in die OCR, wenn nach Entfernen des echten Texts noch so viel Tinte (in pt², ohne lange Linien und ohne Flächen unter vorhandenen Wörtern) übrig bleibt, z. B. Briefkopf als Grafik, Logo, Stempel. `0` schaltet die Prüfung ab. |
 | `FORCE_OCR` | `false` | Vorhandenen Text ignorieren und jede Seite per OCR verarbeiten. |
 | `FONT_PATH` | leer | Eigene TTF/OTF-Schrift für den Textlayer. Standard ist Noto Sans (Latein, Griechisch, Kyrillisch). |
 | `MAX_CONCURRENT_JOBS` | `2` | Parallel verarbeitete Dokumente. |
@@ -67,11 +68,15 @@ Hinweise zu Paperless:
 2. **Seitenanalyse:** Für jede Seite wird der vorhandene Textlayer gelesen. Eine Seite braucht OCR, wenn
    - sie fast keinen Text hat, aber Bilder oder Vektorgrafik enthält,
    - ihr Text unlesbar ist (z. B. Schriften ohne Unicode-Zuordnung), oder
-   - ein großes Bild darauf liegt, über dem kein Text liegt (eingebetteter Scan).
-3. **OCR:** Nur diese Seiten werden als eigenes PDF an Mistral geschickt (`include_blocks=true`).
+   - ein großes Bild darauf liegt, über dem kein Text liegt (eingebetteter Scan), oder
+   - nach dem Entfernen aller echten Texte noch Text-artige Grafik übrig ist (Briefkopf als Bild oder
+     Vektorpfade, Logos, Stempel). Dafür wird eine Kopie des Dokuments ohne Text gerendert; lange
+     Linien (Tabellenrahmen) und Flächen unter vorhandenen Wörtern zählen nicht.
+3. **OCR:** Nur diese Seiten werden als eigenes PDF an Mistral geschickt (`include_blocks=true`). Seiten,
+   die schon brauchbaren Text haben, gehen **ohne** diesen Text raus, Mistral sieht also nur den fehlenden Teil.
 4. **Textlayer:** Für jeden Mistral-Block wird geprüft, ob an dieser Stelle schon Text liegt. Wenn ja, wird er
    übersprungen. Sonst rendert der Dienst den Bereich, findet die Textzeilen über ein Helligkeitsprofil,
-   verteilt die Wörter des Blocks auf diese Zeilen und schreibt sie unsichtbar (Render-Modus 3) mit
+   verteilt die Wörter des Blocks auf diese Zeilen (die Zeilensuche läuft auf der Kopie ohne Text) und schreibt sie unsichtbar (Render-Modus 3) mit
    passender Höhe und Breite. Gedrehte Seiten (`/Rotate`) werden berücksichtigt.
 5. **Ergebnis:** `GET …/analyzeResults/{id}` liefert Status und `analyzeResult.content` (Volltext), und
    `GET …/analyzeResults/{id}/pdf` liefert das durchsuchbare PDF.

@@ -104,3 +104,38 @@ def fake_ocr_factory(gts_for_ocr_pages: list[dict]):
 
     ocr.calls = calls  # type: ignore[attr-defined]
     return ocr
+
+
+HEADER = "Musterfirma GmbH Hauptstraße 5"
+
+
+def make_letterhead_pdf() -> tuple[bytes, dict]:
+    """Born-digital letter whose letterhead is only an image (5 % of the page)
+    plus a table drawn with lines. Returns (pdf, Mistral answer for the
+    header as it would appear on the text-free page)."""
+    head = pymupdf.open()
+    hp = head.new_page(width=400, height=40)
+    hp.insert_text((10, 28), HEADER, fontsize=20, fontname="hebo")
+    png = hp.get_pixmap(dpi=200).tobytes("png")
+
+    doc = pymupdf.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_image(pymupdf.Rect(60, 30, 460, 70), stream=png)
+    y = 140
+    for line in [PARA1[:70], PARA1[70:140], PARA1[140:]]:
+        p.insert_text((60, y), line, fontsize=11)
+        y += 15
+    # table: 3 rows x 3 columns, text in cells
+    for i in range(4):
+        p.draw_line((60, 300 + i * 25), (535, 300 + i * 25))
+    for x in (60, 218, 376, 535):
+        p.draw_line((x, 300), (x, 375))
+    for i in range(3):
+        for j, x in enumerate((65, 223, 381)):
+            p.insert_text((x, 317 + i * 25), f"Zelle {i}{j}", fontsize=10)
+    gt = {
+        "dimensions": {"dpi": 72, "width": 595, "height": 842},
+        "blocks": [{"type": "header", "content": HEADER, "top_left_x": 60, "top_left_y": 30,
+                    "bottom_right_x": 460, "bottom_right_y": 70}],
+    }
+    return doc.tobytes(), gt

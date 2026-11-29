@@ -133,6 +133,9 @@ $("go").onclick = async () => {
   } finally { clearInterval(tick); $("go").disabled = false; }
 };
 
+const boxes = (lines, cls) => lines.map(l => { const [x0,y0,x1,y1] = l.bbox;
+  return `<rect class="${cls}" x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" data-t="${esc(l.text)}"/>`; }).join("");
+
 async function render(j) {
   const base = `${B}results/${j.id}`;
   const pdf = await blob(`${base}/pdf`);
@@ -141,14 +144,13 @@ async function render(j) {
   $("summary").textContent = `${j.pages.length} Seiten, ${j.ocr_pages} an Mistral (${j.model}), ${j.seconds} s${j.force_ocr ? ", FORCE_OCR" : ""}`;
   $("pages").innerHTML = j.pages.map(p => `<tr><td>${p.number}</td>
     <td><span class="tag ${p.ocr ? "ocr" : "keep"}">${p.ocr ? "OCR" : "Text behalten"}</span></td>
-    <td>${esc(p.reason)}</td><td>${p.lines.length}</td><td>${p.text.length}</td></tr>`).join("");
+    <td>${esc(p.reason)}</td><td>${p.ocr ? `${p.lines.length} neu` + (p.existing.length ? ` + ${p.existing.length} vorhanden` : "") : p.lines.length}</td><td>${p.text.length}</td></tr>`).join("");
   $("content").textContent = j.content || "(kein Text)";
   $("views").innerHTML = j.pages.map(p => `<div class="page"><h3>Seite ${p.number}
       <span class="tag ${p.ocr ? "ocr" : "keep"}">${p.ocr ? "OCR" : "Text behalten"}</span></h3>
       <div class="split">
         <div class="view" id="v${p.number}"><svg viewBox="0 0 ${p.width} ${p.height}" preserveAspectRatio="none">
-          ${p.lines.map(l => { const [x0,y0,x1,y1] = l.bbox;
-            return `<rect class="${p.ocr ? "o" : "k"}" x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" data-t="${esc(l.text)}"/>`; }).join("")}
+          ${boxes(p.existing, "k")}${boxes(p.lines, p.ocr ? "o" : "k")}
         </svg></div>
         <pre>${esc(p.text) || '<span class="muted">(kein Text)</span>'}</pre>
       </div></div>`).join("");
