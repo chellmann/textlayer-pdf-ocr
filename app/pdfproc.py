@@ -2,9 +2,14 @@
 
 Pipeline:
   1. Load input (PDF or image) as a PDF.
-  2. Decide per page whether it is already machine-readable.
-  3. Send only the pages that need OCR to Mistral.
-  4. For every Mistral block that is not already covered by existing text,
+  2. Build a copy of the document with all real text removed ("graphics
+     copy"). It holds only what a reader sees but cannot search: scans,
+     embedded images and text drawn as vector paths.
+  3. Decide per page whether it needs OCR: no or unreadable text, or ink in
+     the graphics copy that is not covered by existing text.
+  4. Send only those pages to Mistral, taken from the graphics copy, so that
+     Mistral does not return text the page already has.
+  5. For every Mistral block that is not already covered by existing text,
      detect the visual text lines inside the block on the rendered page and
      place the block's words there as invisible text (render mode 3),
      stretched horizontally to the line width.
@@ -48,6 +53,76 @@ def load_as_pdf(data: bytes) -> pymupdf.Document:
 
 
 # ----------------------------------------------------------------------
+# Graphics copy (all real text removed)
+# ----------------------------------------------------------------------
+def strip_text(doc: pymupdf.Document) -> pymupdf.Document:
+    """Copy of ``doc`` without any text objects (visible or invisible).
+    Images and vector graphics stay, so text that exists only as pixels or
+    paths remains visible."""
+    out = pymupdf.open(stream=doc.tobytes(), filetype="pdf")
+    for page in out:
+        if not page.get_text("words"):
+            continue
+        # Annotation coordinates are unrotated on some PyMuPDF versions and
+        # rotated on others; covering both is harmless.
+        for r in {tuple(page.rect), tuple(page.rect * page.derotation_matrix)}:
+            page.add_redact_annot(pymupdf.Rect(r))
+        page.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_NONE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
+    return out
+
+
+_INK_DPI = 72  # 1 px = 1 pt^2
+
+
+def _runs_mask(dark: np.ndarray, length: int, axis: int) -> np.ndarray:
+    """Pixels that belong to a straight run of at least ``length`` dark
+    pixels along ``axis`` (table borders, rules, frames)."""
+    a = dark if axis == 1 else dark.T
+    h, w = a.shape
+    if w < length:
+        return np.zeros_like(dark)
+    c = np.zeros((h, w + 1), dtype=np.int32)
+    np.cumsum(a, axis=1, out=c[:, 1:])
+    full = (c[:, length:] - c[:, :-length]) == length  # run starts here
+    starts = np.zeros((h, w + 1), dtype=np.int32)
+    starts[:, : full.shape[1]] = full
+    cs = np.cumsum(starts, axis=1)
+    covered = (cs[:, :w] - np.pad(cs, ((0, 0), (length, 0)))[:, :w]) > 0
+    return covered if axis == 1 else covered.T
+
+
+def uncovered_ink(gpage: pymupdf.Page, words: list[tuple[pymupdf.Rect, str]]) -> float:
+    """Area in pt^2 of dark pixels on the graphics copy of a page that lie
+    neither under an existing word nor on a long straight line."""
+    pix = gpage.get_pixmap(dpi=_INK_DPI, colorspace=pymupdf.csGRAY, alpha=False)
+    if pix.width < 2 or pix.height < 2:
+        return 0.0
+    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, : pix.width]
+    dark = gray < 160
+    if not dark.any():
+        return 0.0
+    # Long straight lines, detected on a lighter threshold to catch their
+    # anti-aliased edges, widened by one pixel.
+    ink = gray < 235
+    lines = _runs_mask(ink, 40, 1) | _runs_mask(ink, 40, 0)
+    lines[1:] |= lines[:-1].copy()
+    lines[:-1] |= lines[1:].copy()
+    lines[:, 1:] |= lines[:, :-1].copy()
+    lines[:, :-1] |= lines[:, 1:].copy()
+    dark &= ~lines
+    sx, sy = pix.width / gpage.rect.width, pix.height / gpage.rect.height
+    for r, _ in words:  # words are in displayed coordinates, like the pixmap
+        x0, y0 = max(0, int((r.x0 - 2) * sx)), max(0, int((r.y0 - 2) * sy))
+        x1, y1 = int((r.x1 + 2) * sx) + 1, int((r.y1 + 2) * sy) + 1
+        dark[y0:y1, x0:x1] = False
+    return float(dark.sum()) / (sx * sy)
+
+
+# ----------------------------------------------------------------------
 # Page analysis
 # ----------------------------------------------------------------------
 @dataclass
@@ -75,7 +150,8 @@ def _is_garbage(text: str) -> bool:
     return bad / len(chars) > 0.3
 
 
-def analyse_page(page: pymupdf.Page, s: Settings) -> PageInfo:
+def analyse_page(page: pymupdf.Page, s: Settings, gpage: pymupdf.Page | None = None) -> PageInfo:
+    """``gpage`` is the same page from :func:`strip_text`."""
     # get_text() and get_image_info() report unrotated coordinates; Mistral
     # and the line detection work in displayed (rotated) coordinates.
     rot = page.rotation_matrix
@@ -109,6 +185,12 @@ def analyse_page(page: pymupdf.Page, s: Settings) -> PageInfo:
         # ~400 pt^2 (a 12pt line is ~ 12 x 6 per char = 72 pt^2, plus spacing).
         if inside < max(s.min_page_chars, abs(r) / 4000):
             info.needs_ocr, info.reason = True, "image area without text layer"
+            return info
+
+    if gpage is not None and s.graphics_ink_min > 0:
+        ink = uncovered_ink(gpage, words)
+        if ink >= s.graphics_ink_min:
+            info.needs_ocr, info.reason = True, f"graphics without text layer ({ink:.0f} pt²)"
             return info
 
     info.reason = "has text layer"
@@ -304,6 +386,9 @@ class PageResult:
     reason: str
     text: str
     lines: list[tuple[pymupdf.Rect, str]] = field(default_factory=list)
+    # Lines of the text layer the page already had (only filled for OCR pages
+    # that kept their text; for other pages ``lines`` is the existing text).
+    existing: list[tuple[pymupdf.Rect, str]] = field(default_factory=list)
 
 
 def apply_mistral_page(
@@ -311,7 +396,10 @@ def apply_mistral_page(
     info: PageInfo,
     mpage: dict[str, Any],
     writer: TextLayerWriter,
+    gpage: pymupdf.Page | None = None,
 ) -> PageResult:
+    """Place Mistral's text on ``page``. Line detection runs on ``gpage``
+    (graphics copy) when given, so existing text does not create extra lines."""
     dims = mpage.get("dimensions") or {}
     pw, ph = page.rect.width, page.rect.height
     sx = pw / dims["width"] if dims.get("width") else 1.0
@@ -353,7 +441,7 @@ def apply_mistral_page(
             if inside >= 0.3 * block_chars:
                 continue  # already machine-readable
 
-        bands = detect_lines(page, rect)
+        bands = detect_lines(gpage if gpage is not None else page, rect)
         if not bands:
             bands = _even_bands(rect, len(lines))
         for brect, btext in distribute_words(lines, bands):
@@ -396,7 +484,8 @@ def process_document(
     """Full pipeline. ``ocr_func`` receives a PDF (only the pages that need
     OCR) and returns the Mistral OCR JSON response."""
     doc = load_as_pdf(data)
-    infos = [analyse_page(p, s) for p in doc]
+    gdoc = strip_text(doc)
+    infos = [analyse_page(p, s, g) for p, g in zip(doc, gdoc)]
     todo = [i.index for i in infos if i.needs_ocr]
     logger.info(
         "Document with %d pages, %d need OCR: %s",
@@ -407,7 +496,10 @@ def process_document(
     if todo:
         sub = pymupdf.open()
         for idx in todo:
-            sub.insert_pdf(doc, from_page=idx, to_page=idx)
+            # Pages with good text go out without it: Mistral only sees what
+            # is missing. Pages with no or garbage text go out as they are.
+            src = gdoc if infos[idx].has_good_text and not s.force_ocr else doc
+            sub.insert_pdf(src, from_page=idx, to_page=idx)
         sub_bytes = sub.tobytes(garbage=3, deflate=True)
         sub.close()
         resp = ocr_func(sub_bytes)
@@ -418,9 +510,12 @@ def process_document(
 
     writer = TextLayerWriter(s.font_path)
     results: list[PageResult] = []
-    for page, info in zip(doc, infos):
+    for page, gpage, info in zip(doc, gdoc, infos):
         if info.index in mpages:
-            results.append(apply_mistral_page(page, info, mpages[info.index], writer))
+            existing = _page_text_lines(page) if info.has_good_text else []
+            r = apply_mistral_page(page, info, mpages[info.index], writer, gpage)
+            r.existing = existing
+            results.append(r)
         else:
             results.append(PageResult(info.index, False, info.reason, page.get_text(sort=True)))
 
@@ -433,6 +528,7 @@ def process_document(
             doc.subset_fonts()
         except Exception as e:  # pragma: no cover
             logger.warning("Font subsetting failed: %s", e)
+    gdoc.close()
     pdf = doc.tobytes(garbage=3, deflate=True)
     sizes = [(p.rect.width, p.rect.height) for p in doc]
     doc.close()

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCR Debug</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#6b7280; --line:#e3e6eb;
+          --accent:#2563eb; --ocr:#d97706; --keep:#059669; --box:rgba(217,119,6,.35); --box2:rgba(5,150,105,.30); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --fg:#e6e8eb; --muted:#9aa3ae; --line:#2e333b;
+            --accent:#60a5fa; --ocr:#fbbf24; --keep:#34d399; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:1100px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.sub { margin:0 0 20px; color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  #drop { border:2px dashed var(--line); border-radius:10px; padding:28px; text-align:center; cursor:pointer; color:var(--muted); }
+  #drop.over { border-color:var(--accent); color:var(--accent); }
+  .row { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center; margin-top:14px; }
+  label { display:inline-flex; gap:6px; align-items:center; }
+  input[type=password] { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; width:220px; }
+  button, a.btn { font:inherit; padding:8px 16px; border-radius:6px; border:0; background:var(--accent); color:#fff; cursor:pointer; text-decoration:none; display:inline-block; }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); }
+  .err { color:#dc2626; white-space:pre-wrap; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .tag { font-size:12px; font-weight:600; padding:2px 8px; border-radius:99px; color:#fff; }
+  .tag.ocr { background:var(--ocr); } .tag.keep { background:var(--keep); }
+  .page { margin-top:20px; }
+  .page h3 { margin:0 0 8px; font-size:16px; }
+  .split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+  @media (max-width:800px) { .split { grid-template-columns:1fr; } }
+  .view { position:relative; border:1px solid var(--line); background:#fff; }
+  .view img { display:block; width:100%; height:auto; }
+  .view svg { position:absolute; inset:0; width:100%; height:100%; }
+  .view rect { stroke-width:1; vector-effect:non-scaling-stroke; }
+  .view rect.o { fill:var(--box); stroke:var(--ocr); } .view rect.k { fill:var(--box2); stroke:var(--keep); }
+  .view rect:hover { fill:rgba(37,99,235,.35); }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:13px/1.45 ui-monospace, monospace;
+        max-height:600px; overflow:auto; background:var(--bg); padding:10px; border-radius:6px; }
+  .list tr.doc { cursor:pointer; } .list tr.doc:hover td { background:var(--bg); } .list tr.sel td { background:var(--bg); font-weight:600; }
+  .tag.fail { background:#dc2626; } .tag.src { background:var(--muted); }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tabs button { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .log { max-height:70vh; }
+  .log .WARNING { color:#d97706; } .log .ERROR, .log .CRITICAL { color:#dc2626; }
+  #tip { position:fixed; pointer-events:none; background:#111; color:#fff; padding:4px 8px; border-radius:4px; font-size:13px; display:none; max-width:420px; z-index:9; }
+</style>
+</head>
+<body>
+<main>
+  <h1>OCR Debug</h1>
+  <p class="sub">Debug-Modus: Die letzten <span id="keep">…</span> Dokumente (Uploads hier und Aufträge von Paperless) bleiben zur Kontrolle gespeichert.</p>
+
+  <div class="tabs">
+    <button id="tabDocs" class="on">Dokumente</button>
+    <button id="tabLogs">Logs</button>
+  </div>
+
+  <section id="docsTab">
+    <div class="card">
+      <div id="drop">PDF oder Bild hierher ziehen oder klicken<br><span id="fname" class="muted"></span></div>
+      <input id="file" type="file" accept="application/pdf,image/*" hidden>
+      <div class="row">
+        <label><input id="force" type="checkbox"> FORCE_OCR (alle Seiten per OCR)</label>
+        <button id="go" disabled>Verarbeiten</button>
+        <span id="status" class="muted"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-top:0"><strong>Letzte Dokumente</strong>
+        <button id="reload" style="padding:4px 10px">Aktualisieren</button></div>
+      <table class="list" style="margin-top:10px">
+        <thead><tr><th>Zeit</th><th>Quelle</th><th>Datei</th><th>Seiten</th><th>OCR</th><th>Dauer</th><th>Status</th></tr></thead>
+        <tbody id="docs"><tr><td colspan="7" class="muted">Lade …</td></tr></tbody>
+      </table>
+    </div>
+
+    <div id="out" hidden>
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <a id="open" class="btn" target="_blank" rel="noopener">PDF öffnen</a>
+          <a id="dl" class="btn" download>PDF herunterladen</a>
+          <a id="orig" class="btn" target="_blank" rel="noopener" style="background:var(--muted)">Original</a>
+          <span id="summary" class="muted"></span>
+        </div>
+        <div id="error" class="err" style="margin-top:10px"></div>
+        <table style="margin-top:14px">
+          <thead><tr><th>Seite</th><th>Status</th><th>Grund</th><th>Zeilen</th><th>Zeichen</th></tr></thead>
+          <tbody id="pages"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <strong>Seiten</strong>
+          <label><input id="boxes" type="checkbox" checked> Textboxen anzeigen</label>
+          <span class="muted">Orange: per OCR ergänzter Text. Grün: vorhandener Text. Maus über eine Box zeigt den Text.</span>
+        </div>
+        <div id="views"></div>
+      </div>
+      <div class="card">
+        <strong>Gesamter Text (analyzeResult.content)</strong>
+        <pre id="content" style="margin-top:8px"></pre>
+      </div>
+      <div class="card">
+        <strong>Log dieses Dokuments</strong>
+        <pre id="doclog" class="log" style="margin-top:8px"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="logsTab" hidden>
+    <div class="card">
+      <div class="row" style="margin-top:0"><strong>Logs</strong>
+        <label><input id="follow" type="checkbox" checked> Automatisch aktualisieren</label>
+        <span class="muted">Die letzten 2000 Zeilen seit dem Start des Dienstes.</span></div>
+      <pre id="logs" class="log" style="margin-top:10px"></pre>
+    </div>
+  </section>
+</main>
+<div id="tip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const B = location.pathname.replace(/\/+$/, "") + "/";  // works behind a path prefix
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+let file = null, current = null;
+
+function pick(f) { file = f; $("fname").textContent = f ? `${f.name} (${(f.size/1024).toFixed(0)} KB)` : ""; $("go").disabled = !f; }
+$("drop").onclick = () => $("file").click();
+$("file").onchange = e => pick(e.target.files[0]);
+["dragenter","dragover"].forEach(t => $("drop").addEventListener(t, e => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave","drop"].forEach(t => $("drop").addEventListener(t, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", e => e.dataTransfer.files[0] && pick(e.dataTransfer.files[0]));
+$("boxes").onchange = () => document.querySelectorAll(".view svg").forEach(s => s.style.display = $("boxes").checked ? "" : "none");
+
+function tab(name) {
+  $("tabDocs").classList.toggle("on", name === "docs"); $("tabLogs").classList.toggle("on", name === "logs");
+  $("docsTab").hidden = name !== "docs"; $("logsTab").hidden = name !== "logs";
+  if (name === "logs") pollLogs();
+}
+$("tabDocs").onclick = () => tab("docs"); $("tabLogs").onclick = () => tab("logs");
+
+const fmtTime = iso => iso ? new Date(iso).toLocaleString() : "";
+const logLine = l => `<span class="${l.level}">${esc(l.time)} ${esc(l.level.padEnd(7))} ${esc(l.logger)}: ${esc(l.message)}</span>`;
+
+async function loadList() {
+  try {
+    const r = await fetch(`${B}documents`); const j = await r.json();
+    $("keep").textContent = j.keep;
+    $("docs").innerHTML = j.documents.length ? j.documents.map(d => `<tr class="doc${d.id === current ? " sel" : ""}" data-id="${d.id}">
+      <td>${esc(fmtTime(d.created))}</td><td><span class="tag src">${d.source === "paperless" ? "Paperless" : "Upload"}</span></td>
+      <td>${esc(d.filename || "–")}</td><td>${d.page_count}</td><td>${d.ocr_pages}</td><td>${d.seconds} s</td>
+      <td>${d.status === "failed" ? '<span class="tag fail">Fehler</span>' : '<span class="tag keep">OK</span>'}</td></tr>`).join("")
+      : '<tr><td colspan="7" class="muted">Noch keine Dokumente.</td></tr>';
+  } catch (e) { $("docs").innerHTML = `<tr><td colspan="7" class="err">${esc(e.message)}</td></tr>`; }
+}
+$("docs").onclick = e => { const tr = e.target.closest("tr.doc"); if (tr) show(tr.dataset.id); };
+$("reload").onclick = loadList;
+
+async function show(id) {
+  const r = await fetch(`${B}documents/${id}`);
+  if (!r.ok) { $("status").className = "err"; $("status").textContent = "Dokument nicht mehr vorhanden."; return loadList(); }
+  render(await r.json());
+}
+
+$("go").onclick = async () => {
+  if (!file) return;
+  $("go").disabled = true;
+  const t0 = Date.now();
+  const tick = setInterval(() => $("status").textContent = `Verarbeite … ${((Date.now()-t0)/1000).toFixed(0)} s`, 500);
+  $("status").className = "muted";
+  try {
+    const q = new URLSearchParams({ force_ocr: $("force").checked ? 1 : 0, filename: file.name });
+    const r = await fetch(`${B}process?${q}`, {
+      method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!j.id) throw new Error(j.error && j.error.message ? j.error.message : (j.error || `HTTP ${r.status}`));
+    render(j);
+    $("status").textContent = "";
+  } catch (e) {
+    $("status").className = "err"; $("status").textContent = "Fehler: " + e.message;
+  } finally { clearInterval(tick); $("go").disabled = false; loadList(); }
+};
+
+const boxes = (lines, cls) => (lines || []).map(l => { const [x0,y0,x1,y1] = l.bbox;
+  return `<rect class="${cls}" x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" data-t="${esc(l.text)}"/>`; }).join("");
+
+function render(j) {
+  current = j.id;
+  document.querySelectorAll("tr.doc").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === j.id));
+  const base = `${B}documents/${j.id}`;
+  const ok = j.status !== "failed";
+  $("open").hidden = $("dl").hidden = !ok;
+  $("open").href = $("dl").href = `${base}/output.pdf`;
+  $("orig").href = `${base}/input`;
+  $("dl").download = (j.filename || "dokument").replace(/\.[^.]+$/, "") + "_ocr.pdf";
+  $("summary").textContent = `${j.source === "paperless" ? "Paperless" : "Upload"}${j.filename ? " · " + j.filename : ""} · ${fmtTime(j.created)} · ${j.pages.length} Seiten, ${j.ocr_pages} an Mistral (${j.model}), ${j.seconds} s${j.force_ocr ? ", FORCE_OCR" : ""}`;
+  $("error").textContent = j.error ? "Fehler: " + j.error : "";
+  $("pages").innerHTML = j.pages.map(p => `<tr><td>${p.number}</td>
+    <td><span class="tag ${p.ocr ? "ocr" : "keep"}">${p.ocr ? "OCR" : "Text behalten"}</span></td>
+    <td>${esc(p.reason)}</td><td>${p.ocr ? `${p.lines.length} neu` + (p.existing.length ? ` + ${p.existing.length} vorhanden` : "") : p.lines.length}</td><td>${p.text.length}</td></tr>`).join("");
+  $("content").textContent = j.content || "(kein Text)";
+  $("doclog").innerHTML = (j.logs || []).map(logLine).join("\n") || '<span class="muted">(keine Einträge)</span>';
+  $("views").innerHTML = j.pages.map(p => `<div class="page"><h3>Seite ${p.number}
+      <span class="tag ${p.ocr ? "ocr" : "keep"}">${p.ocr ? "OCR" : "Text behalten"}</span></h3>
+      <div class="split">
+        <div class="view" id="v${p.number}"><img alt="Seite ${p.number}" loading="lazy" src="${base}/pages/${p.number}.png">
+          <svg viewBox="0 0 ${p.width} ${p.height}" preserveAspectRatio="none">
+          ${boxes(p.existing, "k")}${boxes(p.lines, p.ocr ? "o" : "k")}
+        </svg></div>
+        <pre>${esc(p.text) || '<span class="muted">(kein Text)</span>'}</pre>
+      </div></div>`).join("");
+  $("boxes").onchange();
+  $("out").hidden = false;
+}
+
+let logSeq = 0, logTimer = null;
+async function pollLogs() {
+  clearTimeout(logTimer);
+  if ($("logsTab").hidden) return;
+  try {
+    const j = await (await fetch(`${B}logs?since=${logSeq}`)).json();
+    if (j.lines.length) {
+      const el = $("logs"), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+      el.insertAdjacentHTML("beforeend", (logSeq ? "\n" : "") + j.lines.map(logLine).join("\n"));
+      logSeq = j.lines[j.lines.length - 1].seq;
+      if (atEnd) el.scrollTop = el.scrollHeight;
+    }
+  } catch (e) {}
+  if ($("follow").checked) logTimer = setTimeout(pollLogs, 2000);
+}
+$("follow").onchange = pollLogs;
+
+const tip = $("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.dataset && e.target.dataset.t;
+  if (t) { tip.textContent = t; tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px"; }
+  else tip.style.display = "none";
+});
+
+loadList();
+const first = new URLSearchParams(location.search).get("doc");
+if (first) show(first);
+</script>
+</body>
+</html>
