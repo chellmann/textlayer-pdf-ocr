@@ -10,7 +10,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
-RUN useradd --system --uid 10001 ocr
+RUN useradd --system --uid 10001 ocr \
+    && mkdir -p "$WORK_DIR/debug" \
+    && chown -R ocr:ocr "$WORK_DIR"
+# A new named volume mounted here inherits this owner. For a bind mount,
+# give the host folder to uid 10001 (chown -R 10001:10001 <folder>).
 USER ocr
 
 EXPOSE 8000

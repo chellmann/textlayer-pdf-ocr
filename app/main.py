@@ -140,8 +140,15 @@ def _startup_cleanup() -> None:
     if not settings.debug:
         shutil.rmtree(_debug_root(), ignore_errors=True)
     else:
-        _debug_root().mkdir(parents=True, exist_ok=True)
-        _store().prune()
+        try:
+            _debug_root().mkdir(parents=True, exist_ok=True)
+            probe = _debug_root() / ".write-test"
+            probe.write_bytes(b"")
+            probe.unlink()
+            _store().prune()
+        except OSError as e:
+            logger.error("Debug mode: cannot write to %s (%s). Documents will not be kept; "
+                         "check the owner of the volume (container user uid 10001).", _debug_root(), e)
 
 
 def _analyze_result(job: Job, res: ProcessResult) -> dict[str, Any]:

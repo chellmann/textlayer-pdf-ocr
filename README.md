@@ -101,7 +101,10 @@ hochgeladen und direkt nach der OCR dort wieder gelöscht.
 
 **Debug-Modus (`DEBUG=true`):** Zusätzlich bleiben die letzten `DEBUG_KEEP` Dokumente, aus Paperless und
 aus Uploads, in `WORK_DIR/debug` liegen: Original, Ergebnis-PDF, Seitenanalyse, Text und Log. Wer sie über
-einen Neustart hinweg behalten will, hängt `WORK_DIR` als Volume ein.
+einen Neustart hinweg behalten will, hängt `WORK_DIR` als Volume ein, z. B.
+`- ocr-debug:/tmp/mistral-ocr-azure`. Ein neues benanntes Volume übernimmt den richtigen Besitzer aus dem
+Image. Bei einem Bind-Mount muss der Ordner auf dem Host dem Container-User gehören:
+`sudo chown -R 10001:10001 <ordner>`. Kann der Dienst nicht schreiben, steht das beim Start im Log.
 
 Unter `http://<host>:8000/debug` gibt es dann eine Oberfläche, **ohne API-Key**:
 
