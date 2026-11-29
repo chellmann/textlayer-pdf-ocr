@@ -82,7 +82,7 @@ class DebugStore:
 
     def prune(self) -> None:
         with self._lock:
-            dirs = sorted((p for p in self.root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+            dirs = sorted((p for p in self.root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime_ns)
             for p in dirs[: max(0, len(dirs) - self.keep)]:
                 shutil.rmtree(p, ignore_errors=True)
 
@@ -95,9 +95,9 @@ class DebugStore:
             if rep is None:
                 continue
             out.append({k: rep.get(k) for k in (
-                "id", "created", "source", "filename", "status", "error", "seconds", "ocr_pages", "force_ocr")}
+                "id", "created", "created_ts", "source", "filename", "status", "error", "seconds", "ocr_pages", "force_ocr")}
                 | {"page_count": len(rep.get("pages") or [])})
-        out.sort(key=lambda r: r.get("created") or "", reverse=True)
+        out.sort(key=lambda r: r.get("created_ts") or 0, reverse=True)
         return out
 
     def report(self, doc_id: str) -> dict[str, Any] | None:

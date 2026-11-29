@@ -209,7 +209,7 @@ def _process(doc_id: str, data: bytes, s: Any, source: str, filename: str | None
             "seconds": round(time.time() - start, 2), "force_ocr": s.force_ocr,
             "model": s.mistral_model, "ocr_pages": 0, "content": "", "pages": []}
         report.update({
-            "id": doc_id, "created": _now(), "source": source, "filename": filename,
+            "id": doc_id, "created": _now(), "created_ts": time.time(), "source": source, "filename": filename,
             "status": "succeeded" if res else "failed",
             "error": f"{type(err).__name__}: {err}" if err else None,
             "logs": LOGS.since(0, doc=doc_id),
